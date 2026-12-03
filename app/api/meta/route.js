@@ -29,6 +29,7 @@ export const GET = withErrorBoundary('meta.GET', async (request) => {
   const { searchParams } = new URL(request.url);
   const action = searchParams.get('action') || 'status';
   const userId = searchParams.get('userId');
+  const forceRefresh = searchParams.get('refresh') === '1';
 
   const token = await resolveUserToken(userId);
 
@@ -46,9 +47,11 @@ export const GET = withErrorBoundary('meta.GET', async (request) => {
   try {
     if (action === 'accounts') {
       const key = `meta:accounts:${userId || 'default'}`;
-      const cached = cacheGet(key);
+      const cached = forceRefresh ? null : cacheGet(key);
       if (cached) return NextResponse.json(cached);
-      const accounts = await listAdAccounts(token);
+      const accounts = (await listAdAccounts(token)).sort((a, b) =>
+        (a.name || '').localeCompare(b.name || '', 'pt-BR')
+      );
       cacheSet(key, accounts, TTL);
       return NextResponse.json(accounts);
     }
@@ -57,7 +60,7 @@ export const GET = withErrorBoundary('meta.GET', async (request) => {
       const accountId = searchParams.get('accountId');
       const preset = searchParams.get('preset') || 'last_30d';
       const key = `meta:insights:${userId || 'default'}:${accountId}:${preset}`;
-      const cached = cacheGet(key);
+      const cached = forceRefresh ? null : cacheGet(key);
       if (cached) return NextResponse.json(cached);
       const data = await getAccountInsights(accountId, preset, token);
       cacheSet(key, data, TTL);

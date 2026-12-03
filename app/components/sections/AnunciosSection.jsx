@@ -359,6 +359,7 @@ export default function AnunciosSection({ clients = [], onLinkAccount, userId })
   const [selectedId, setSelectedId] = useState(null);
   const [insights, setInsights] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [refreshingAccounts, setRefreshingAccounts] = useState(false);
   const [error, setError] = useState('');
   const [isMobileModalOpen, setIsMobileModalOpen] = useState(false);
 
@@ -375,36 +376,37 @@ export default function AnunciosSection({ clients = [], onLinkAccount, userId })
   const selected = list.find((c) => c.id === selectedId) || null;
   const accountName = (id) => accounts.find((a) => a.id === id)?.name || id;
 
-  const loadAccounts = useCallback(() => {
+  const loadAccounts = useCallback(async (force = false) => {
     const userParam = userId ? `&userId=${encodeURIComponent(userId)}` : '';
-    fetch(`/api/meta?action=status${userParam}`)
-      .then((r) => r.json())
-      .then((s) => {
-        setConfigured(s.configured);
-        if (s.configured) {
-          fetch(`/api/meta?action=accounts${userParam}`)
-            .then((r) => r.json())
-            .then((d) => {
-              if (Array.isArray(d)) {
-                setAccounts(d);
-                setError('');
-              } else {
-                setError(d.error || 'Falha ao listar contas');
-              }
-            })
-            .catch(() => setError('Falha ao listar contas'));
+    const refreshParam = force ? '&refresh=1' : '';
+    if (force) setRefreshingAccounts(true);
+    try {
+      const s = await fetch(`/api/meta?action=status${userParam}`).then((r) => r.json());
+      setConfigured(s.configured);
+      if (s.configured) {
+        const d = await fetch(`/api/meta?action=accounts${userParam}${refreshParam}`).then((r) => r.json());
+        if (Array.isArray(d)) {
+          setAccounts(d);
+          setError('');
+        } else {
+          setError(d.error || 'Falha ao listar contas');
         }
-      })
-      .catch(() => setConfigured(false));
+      }
+    } catch {
+      setConfigured(false);
+      if (force) setError('Falha ao listar contas');
+    } finally {
+      if (force) setRefreshingAccounts(false);
+    }
   }, [userId]);
 
   useEffect(() => {
-    loadAccounts();
+    loadAccounts(false);
   }, [loadAccounts]);
 
   const selectedAccountId = selected?.meta_ad_account_id;
 
-  const loadInsights = useCallback(async () => {
+  const loadInsights = useCallback(async (force = false) => {
     if (!selectedAccountId || !configured) {
       setInsights(null);
       return;
@@ -413,8 +415,9 @@ export default function AnunciosSection({ clients = [], onLinkAccount, userId })
     setError('');
     try {
       const userParam = userId ? `&userId=${encodeURIComponent(userId)}` : '';
+      const refreshParam = force ? '&refresh=1' : '';
       const r = await fetch(
-        `/api/meta?action=insights&accountId=${encodeURIComponent(selectedAccountId)}&preset=${preset}${userParam}`
+        `/api/meta?action=insights&accountId=${encodeURIComponent(selectedAccountId)}&preset=${preset}${userParam}${refreshParam}`
       );
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Erro ao buscar métricas');
@@ -484,14 +487,27 @@ export default function AnunciosSection({ clients = [], onLinkAccount, userId })
             Métricas de tráfego pago da Meta Ads por cliente
           </p>
         </div>
-        <button
-          onClick={() => setIsTokenModalOpen(true)}
-          className="h-8 px-3 rounded-full uv-glass-btn text-xs font-medium text-fg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          title="Configurar ou trocar Token da Meta"
-        >
-          <Key className="w-3.5 h-3.5 text-accent" />
-          <span>Configurar Token</span>
-        </button>
+        <div className="flex items-center gap-2">
+          {configured && (
+            <button
+              onClick={() => loadAccounts(true)}
+              disabled={refreshingAccounts}
+              className="h-8 px-3 rounded-full uv-glass-btn text-xs font-medium text-fg inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+              title="Buscar novas contas de anúncios na Meta"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-accent ${refreshingAccounts ? 'animate-spin' : ''}`} />
+              <span>Atualizar Contas</span>
+            </button>
+          )}
+          <button
+            onClick={() => setIsTokenModalOpen(true)}
+            className="h-8 px-3 rounded-full uv-glass-btn text-xs font-medium text-fg inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            title="Configurar ou trocar Token da Meta"
+          >
+            <Key className="w-3.5 h-3.5 text-accent" />
+            <span>Configurar Token</span>
+          </button>
+        </div>
       </div>
 
       {configured === false && (
@@ -643,7 +659,7 @@ export default function AnunciosSection({ clients = [], onLinkAccount, userId })
                   setPreset={setPreset}
                   insights={insights}
                   loading={loading}
-                  onRefresh={loadInsights}
+                  onRefresh={() => loadInsights(true)}
                   onUnlink={handleUnlink}
                 />
               </motion.div>
@@ -714,7 +730,7 @@ export default function AnunciosSection({ clients = [], onLinkAccount, userId })
                   setPreset={setPreset}
                   insights={insights}
                   loading={loading}
-                  onRefresh={loadInsights}
+                  onRefresh={() => loadInsights(true)}
                   onUnlink={handleUnlink}
                   onClose={() => setIsMobileModalOpen(false)}
                   isModal={true}
